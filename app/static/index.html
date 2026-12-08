@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="midnight">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseWatch — NOC Telemetry &amp; SSL Monitor</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Command Header -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="pulse-ring"></span>
+          <span class="pulse-core"></span>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">PulseWatch</h1>
+            <span class="brand-tag">NOC TELEMETRY</span>
+            <span id="demo-badge" class="demo-badge hidden" title="Public read-only demo mode">DEMO MODE</span>
+          </div>
+          <p class="brand-subtitle">Automated API Uptime, Latency &amp; TLS Certificate Monitor</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="theme-toggle-btn" class="btn btn-ghost" type="button" title="Toggle Midnight / Arctic Daylight theme">
+          <span id="theme-icon">☀</span>
+          <span id="theme-label">Arctic Light</span>
+        </button>
+        <a id="export-csv-btn" class="btn btn-ghost" href="/api/export?fmt=csv" download="pulsewatch-sla-report.csv">
+          Export SLA CSV
+        </a>
+        <button id="add-monitor-btn" class="btn btn-secondary" type="button" title="Shortcut: N">
+          + Add Endpoint
+        </button>
+        <button id="sweep-now-btn" class="btn btn-primary" type="button" title="Shortcut: R">
+          <span class="btn-dot" aria-hidden="true"></span>
+          <span id="sweep-btn-text">Run Live Sweep Now</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Telemetry Strip -->
+    <section class="telemetry-strip" aria-label="Global Telemetry Summary">
+      <div class="strip-card strip-status-card">
+        <span class="strip-label">SYSTEM STATUS</span>
+        <div class="strip-status-row">
+          <span id="system-beacon" class="beacon beacon-up" aria-hidden="true"></span>
+          <strong id="system-status-text" class="strip-status-text">ALL SYSTEMS NOMINAL</strong>
+        </div>
+        <span id="last-sweep-text" class="strip-meta mono">Last sweep: —</span>
+      </div>
+
+      <div class="strip-card">
+        <span class="strip-label">GLOBAL 24H UPTIME</span>
+        <strong id="metric-uptime" class="strip-value mono">—%</strong>
+        <span id="metric-counts" class="strip-meta mono">— UP · — DEGRADED · — DOWN</span>
+      </div>
+
+      <div class="strip-card">
+        <span class="strip-label">MEAN RESPONSE LATENCY</span>
+        <strong id="metric-latency" class="strip-value mono">— ms</strong>
+        <span class="strip-meta">Concurrent AsyncIO HTTPX</span>
+      </div>
+
+      <div class="strip-card">
+        <span class="strip-label">ACTIVE INCIDENTS</span>
+        <strong id="metric-incidents" class="strip-value mono">—</strong>
+        <span class="strip-meta">TLS &amp; HTTP 4xx/5xx Watch</span>
+      </div>
+    </section>
+
+    <!-- Main Monitor Grid -->
+    <main class="main-content">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Monitored Endpoints</h2>
+          <p class="section-caption">Live HTTPS probes with inline latency sparklines &amp; TLS certificate countdowns</p>
+        </div>
+        <div class="shortcut-hints mono" aria-hidden="true">
+          <span><kbd>R</kbd> Sweep</span>
+          <span><kbd>N</kbd> Add</span>
+          <span><kbd>Esc</kbd> Close</span>
+        </div>
+      </div>
+
+      <div id="monitors-grid" class="monitors-grid" aria-live="polite"></div>
+
+      <!-- Bottom Split Panel -->
+      <section class="bottom-split" aria-label="Incidents and Webhook Inspector">
+        <!-- Left: Incident & Alert Timeline -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">Incident &amp; Alert Timeline</h3>
+              <p class="panel-subtitle">State transitions, HTTP failures &amp; latency threshold breaches</p>
+            </div>
+            <span id="incident-count-pill" class="pill mono">0</span>
+          </div>
+          <div id="incidents-list" class="incidents-list"></div>
+        </div>
+
+        <!-- Right: Webhook Alert Config & Payload Inspector -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">Webhook Alert Config &amp; Payload Inspector</h3>
+              <p class="panel-subtitle">Preview or configure Discord, Slack, or Generic JSON alerts</p>
+            </div>
+          </div>
+
+          <form id="webhook-form" class="webhook-form">
+            <div class="form-row-2">
+              <div class="field">
+                <label for="webhook-provider">Alert Format</label>
+                <select id="webhook-provider" name="provider">
+                  <option value="discord">Discord Embed</option>
+                  <option value="slack">Slack Block Kit</option>
+                  <option value="generic">Generic JSON</option>
+                </select>
+              </div>
+              <div class="field field-checkbox">
+                <label class="checkbox-label" for="webhook-enabled">
+                  <input id="webhook-enabled" type="checkbox" />
+                  <span>Enable Live Dispatch</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="webhook-url">HTTPS Webhook Destination</label>
+              <input id="webhook-url" type="url" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" />
+            </div>
+
+            <div class="webhook-actions">
+              <button id="preview-webhook-btn" class="btn btn-ghost" type="button">Preview Payload</button>
+              <button id="save-webhook-btn" class="btn btn-secondary" type="submit">Save Webhook</button>
+            </div>
+          </form>
+
+          <div class="payload-inspector">
+            <div class="inspector-header">
+              <span class="mono">PAYLOAD PREVIEW (JSON)</span>
+              <span id="payload-format-tag" class="pill mono">discord</span>
+            </div>
+            <pre id="webhook-payload-preview" class="payload-code mono"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Add Endpoint Modal -->
+  <div id="add-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="add-modal-title">Add Monitored Endpoint</h3>
+        <button id="close-modal-btn" class="icon-btn" type="button" aria-label="Close modal">✕</button>
+      </div>
+      <form id="add-monitor-form" class="modal-form">
+        <div class="field">
+          <label for="mon-name">Service Name</label>
+          <input id="mon-name" type="text" required minlength="2" maxlength="64" placeholder="e.g. Stripe Billing API" />
+        </div>
+        <div class="field">
+          <label for="mon-url">Target HTTPS URL</label>
+          <input id="mon-url" type="url" required placeholder="https://api.example.com/health" />
+          <span class="field-hint">HTTPS only. SSRF-hardened against private/loopback/metadata IPs.</span>
+        </div>
+        <div class="form-row-3">
+          <div class="field">
+            <label for="mon-method">Method</label>
+            <select id="mon-method">
+              <option value="GET">GET</option>
+              <option value="HEAD">HEAD</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mon-interval">Interval (sec)</label>
+            <input id="mon-interval" type="number" min="15" max="3600" value="60" />
+          </div>
+          <div class="field">
+            <label for="mon-threshold">SLA Threshold (ms)</label>
+            <input id="mon-threshold" type="number" min="50" max="15000" value="800" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="cancel-modal-btn" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="submit-monitor-btn" class="btn btn-primary" type="submit">Create &amp; Probe</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="assertive"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
